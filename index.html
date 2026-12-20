@@ -6,27 +6,32 @@
 <title>Retouren-Test</title>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
 <style>
-  body{font-family:system-ui,sans-serif;margin:0;padding:12px;background:#f4f4f4;color:#111;max-width:720px;margin:0 auto}
+  body{font-family:system-ui,sans-serif;margin:0 auto;padding:12px;background:#f4f4f4;color:#111;max-width:720px}
   h1{font-size:20px;margin:4px 0 12px}
   h2{font-size:16px;margin:16px 0 6px}
-  input,button{font-size:18px;padding:10px;border-radius:8px;border:1px solid #bbb;box-sizing:border-box}
+  h3{font-size:15px;margin:14px 0 6px}
+  input,button,select,textarea{font-size:18px;padding:10px;border-radius:8px;border:1px solid #bbb;box-sizing:border-box;max-width:100%}
   button{background:#111;color:#fff;border:none;cursor:pointer}
   button.secondary{background:#fff;color:#111;border:1px solid #111}
   button.danger{background:#b00020}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  #search{flex:1;min-width:0;width:100%}
+  .col{flex:1;min-width:0}
+  .col select{width:100%}
+  #search{width:100%}
   .card{background:#fff;border-radius:10px;padding:10px;margin:8px 0;box-shadow:0 1px 2px #0002}
+  #results{background:#fff;border-radius:10px;max-height:50vh;overflow:auto}
+  .sect{font-size:13px;color:#555;padding:8px 12px;background:#eee}
   .res{padding:12px;border-bottom:1px solid #eee;cursor:pointer}
   .res small{color:#666;display:block;margin-top:2px}
-  #results{max-height:45vh;overflow:auto;background:#fff;border-radius:10px}
-  #modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:12px}
-  #modal .box{background:#fff;border-radius:12px;padding:14px;max-width:460px;width:100%}
+  .res.grey{color:#777;background:#fafafa}
+  .res.grey small{color:#999}
+  .overlay{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:12px}
+  .overlay .box{background:#fff;border-radius:12px;padding:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto}
   canvas#label{width:100%;border:1px solid #ccc;background:#fff;display:block}
   .entry{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee;font-size:15px}
   .entry>div:first-child{flex:1;min-width:0}
   .muted{color:#666;font-size:14px}
   #qty{width:100px}
-  #event{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -35,27 +40,36 @@
 
 <div class="card">
   <div class="row">
-    <input type="file" id="csvfile" accept=".csv,text/csv">
-    <span class="muted" id="status"></span>
+    <div class="col">
+      <label class="muted" for="roleSelect">Rolle</label>
+      <select id="roleSelect"></select>
+    </div>
+    <div class="col">
+      <label class="muted" for="projectSelect">Projekt</label>
+      <select id="projectSelect"></select>
+    </div>
   </div>
-  <div class="row" style="margin-top:8px">
-    <input type="text" id="event" placeholder="Event (z. B. PopUpSpäti Duisburg)">
-  </div>
+  <div class="muted" id="projInfo" style="margin-top:6px"></div>
 </div>
 
-<input type="search" id="search" placeholder="Artikel suchen (z. B. „Ori“ oder SKU)" autocomplete="off">
+<input type="search" id="search" placeholder="Artikel suchen (z. B. „Strawb Kiwi“)" autocomplete="off" autocapitalize="off" spellcheck="false">
 <div id="results"></div>
 
 <h2>Erfasst <span class="muted" id="count"></span></h2>
 <div class="card">
   <div class="row" style="margin-bottom:8px">
-    <button class="secondary" onclick="exportCsv()">CSV exportieren</button>
-    <button class="danger" onclick="clearEntries()">Liste leeren</button>
+    <button class="secondary" id="btnExport" onclick="exportCsv()">CSV exportieren</button>
+    <button class="danger" id="btnClear" onclick="clearEntries()">Liste leeren</button>
   </div>
   <div id="entries"></div>
 </div>
 
-<div id="modal" onclick="if(event.target===this)closeModal()">
+<div class="row" style="justify-content:center;margin:24px 0">
+  <button class="secondary" id="btnAdmin" onclick="openAdmin()">Verwaltung</button>
+</div>
+
+<!-- Etikett-Dialog -->
+<div id="modal" class="overlay" onclick="if(event.target===this)closeModal()">
   <div class="box">
     <div id="modalName" style="font-weight:600;margin-bottom:8px"></div>
     <canvas id="label" width="400" height="240"></canvas>
@@ -70,12 +84,60 @@
   </div>
 </div>
 
+<!-- Verwaltung (Abschnitte je nach Rolle) -->
+<div id="admin" class="overlay" onclick="if(event.target===this)closeAdmin()">
+  <div class="box">
+    <h2>Verwaltung</h2>
+
+    <div id="secImport">
+      <h3>Artikelliste (CSV: Name;SKU)</h3>
+      <input type="file" id="csvfile" accept=".csv,text/csv">
+      <div class="muted" id="status"></div>
+    </div>
+
+    <div id="secProject">
+      <h3>Projekt anlegen</h3>
+      <div class="row">
+        <input type="text" id="newProject" placeholder="Projektname" class="col">
+        <button onclick="addProject()">Anlegen</button>
+      </div>
+    </div>
+
+    <div id="secAssign">
+      <h3>Artikel eines Projekts</h3>
+      <select id="adminProject" onchange="loadAdminProject()" style="width:100%"></select>
+      <textarea id="projectSkus" rows="7" style="width:100%;margin-top:6px"
+        placeholder="Eine SKU pro Zeile oder CSV-Zeilen (Name;SKU)"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button onclick="saveProjectSkus()">Artikel speichern</button>
+        <button class="danger" id="btnDelProject" onclick="deleteProject()">Projekt löschen</button>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:16px;justify-content:flex-end">
+      <button class="secondary" onclick="closeAdmin()">Schließen</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const LABEL_W = 400, LABEL_H = 240;   // 50 x 30 mm bei 203 dpi
-const KEY_PRODUCTS = 'rt_products', KEY_ENTRIES = 'rt_entries', KEY_EVENT = 'rt_event';
 
-let products = load(KEY_PRODUCTS, []);
-let entries  = load(KEY_ENTRIES, []);
+// Rollen und Rechte. Weitere Ebenen (z. B. Logistiker, Monteur) kommen hier als Zeile dazu.
+const ROLES = {
+  admin:    { label: 'Admin',          can: ['import', 'projects', 'assign', 'capture', 'export', 'delete'] },
+  pm:       { label: 'Projektmanager', can: ['projects', 'assign', 'capture', 'export', 'delete'] },
+  promoter: { label: 'Promoter',       can: ['capture', 'export'] }
+};
+
+const KEY_PRODUCTS = 'rt_products', KEY_PROJECTS = 'rt_projects',
+      KEY_ENTRIES = 'rt_entries', KEY_ACTIVE = 'rt_active', KEY_ROLE = 'rt_role';
+
+let products = load(KEY_PRODUCTS, []);   // [{name, sku}]
+let projects = load(KEY_PROJECTS, []);   // [{id, name, skus: []}]
+let entries  = load(KEY_ENTRIES, []);    // [{id, project, name, sku, qty, time}]
+let activeId = localStorage.getItem(KEY_ACTIVE) || null;
+let role     = localStorage.getItem(KEY_ROLE) || 'promoter';
 let current  = null;
 
 function load(k, d) {
@@ -83,14 +145,23 @@ function load(k, d) {
 }
 function saveAll() {
   localStorage.setItem(KEY_PRODUCTS, JSON.stringify(products));
+  localStorage.setItem(KEY_PROJECTS, JSON.stringify(projects));
   localStorage.setItem(KEY_ENTRIES, JSON.stringify(entries));
+  localStorage.setItem(KEY_ACTIVE, activeId || '');
+  localStorage.setItem(KEY_ROLE, role);
 }
 function uid() {
   return crypto.randomUUID ? crypto.randomUUID()
     : Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
+function can(perm) {
+  return !!(ROLES[role] && ROLES[role].can.includes(perm));
+}
+function getActive() {
+  return projects.find(p => p.id === activeId) || null;
+}
 
-// ---------- CSV-Import (Semikolon, Spalten: Name;SKU) ----------
+// ---------- CSV (Semikolon, Name;SKU) ----------
 function parseCsv(text) {
   const out = [];
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
@@ -110,42 +181,149 @@ document.getElementById('csvfile').addEventListener('change', async e => {
   if (!f) return;
   products = parseCsv(await f.text());
   saveAll();
+  document.getElementById('status').textContent = products.length + ' Artikel geladen';
   renderAll();
 });
 
-// ---------- Suche (Wortanfang im Namen oder Teil der SKU) ----------
+// ---------- Tolerante Suche ----------
+function norm(s) {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')   // Akzente weg
+          .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();   // Sonderzeichen zu Leerzeichen
+}
+function lev(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1,
+                        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// 0 = passt nicht, sonst Trefferpunkte
+function matchScore(p, tokens) {
+  const words = norm(p.name + ' ' + p.sku).split(' ');
+  const compact = words.join('');
+  let total = 0;
+  for (const t of tokens) {
+    let best = 0;
+    for (const w of words) {
+      if (w.startsWith(t)) best = Math.max(best, 3);
+      else if (w.includes(t)) best = Math.max(best, 2);
+      else if (t.length >= 4) {
+        const tol = t.length >= 7 ? 2 : 1;          // Tippfehler erlauben
+        if (lev(t, w.slice(0, t.length)) <= tol) best = Math.max(best, 1);
+      }
+    }
+    if (!best && compact.includes(t)) best = 2;     // „strawberrykiwi“ ohne Leerzeichen
+    if (!best) return 0;                            // jedes Wort muss passen
+    total += best;
+  }
+  return total;
+}
 function search(q) {
-  q = q.trim().toLowerCase();
-  if (q.length < 2) return [];
-  return products.filter(p => {
-    const words = p.name.toLowerCase().split(/[\s\-]+/);
-    return words.some(w => w.startsWith(q)) || p.sku.toLowerCase().includes(q);
-  }).slice(0, 50);
+  const n = norm(q);
+  if (n.length < 2) return null;
+  const tokens = n.split(' ').filter(Boolean);
+  const proj = getActive();
+  const projSkus = new Set(proj ? proj.skus : []);
+  const scored = products
+    .map(p => ({ p, s: matchScore(p, tokens) }))
+    .filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s);
+  return {
+    inProject: scored.filter(x => projSkus.has(x.p.sku)).map(x => x.p).slice(0, 50),
+    others:    scored.filter(x => !projSkus.has(x.p.sku)).map(x => x.p).slice(0, 30)
+  };
 }
 
+function addSection(el, title) {
+  const h = document.createElement('div');
+  h.className = 'sect'; h.textContent = title; el.appendChild(h);
+}
+function addResult(el, p, grey) {
+  const d = document.createElement('div');
+  d.className = 'res' + (grey ? ' grey' : '');
+  const b = document.createElement('b'); b.textContent = p.name;
+  const s = document.createElement('small'); s.textContent = p.sku;
+  d.append(b, s);
+  d.onclick = () => openModal(p);
+  el.appendChild(d);
+}
 function renderResults() {
   const el = document.getElementById('results');
   el.innerHTML = '';
   if (!products.length) {
-    el.innerHTML = '<p class="muted" style="padding:12px">Noch keine Artikel. Bitte CSV importieren.</p>';
+    el.innerHTML = '<p class="muted" style="padding:12px">Noch keine Artikel. ' +
+      (can('import') ? 'In der Verwaltung CSV importieren.' : 'Bitte Admin fragen, damit die Artikel importiert werden.') + '</p>';
     return;
   }
-  search(document.getElementById('search').value).forEach(p => {
-    const d = document.createElement('div');
-    d.className = 'res';
-    const b = document.createElement('b'); b.textContent = p.name;
-    const s = document.createElement('small'); s.textContent = p.sku;
-    d.append(b, s);
-    d.onclick = () => openModal(p);
-    el.appendChild(d);
-  });
+  const r = search(document.getElementById('search').value);
+  if (!r) {
+    el.innerHTML = '<p class="muted" style="padding:12px">Mindestens 2 Buchstaben eingeben.</p>';
+    return;
+  }
+  const proj = getActive();
+  if (proj && r.inProject.length) {
+    addSection(el, 'Artikel im Projekt „' + proj.name + '“');
+    r.inProject.forEach(p => addResult(el, p, false));
+  }
+  if (r.others.length) {
+    addSection(el, proj ? 'Weitere Geschmacksrichtungen' : 'Treffer');
+    r.others.forEach(p => addResult(el, p, true));
+  }
+  if (!r.inProject.length && !r.others.length) {
+    el.innerHTML = '<p class="muted" style="padding:12px">Keine Treffer. Anders schreiben oder kürzer suchen.</p>';
+  }
 }
+
+// ---------- Rolle und Projekt ----------
+function renderRoleSelect() {
+  const sel = document.getElementById('roleSelect');
+  sel.innerHTML = '';
+  Object.entries(ROLES).forEach(([key, r]) => sel.add(new Option(r.label, key)));
+  if (!ROLES[role]) role = 'promoter';
+  sel.value = role;
+}
+document.getElementById('roleSelect').addEventListener('change', e => {
+  role = e.target.value;
+  saveAll();
+  renderAll();
+});
+
+function renderProjectSelect() {
+  const sel = document.getElementById('projectSelect');
+  sel.innerHTML = '';
+  if (!projects.length) {
+    sel.add(new Option('— noch kein Projekt —', ''));
+    activeId = null;
+  } else {
+    projects.forEach(p => sel.add(new Option(p.name, p.id)));
+    if (!getActive()) activeId = projects[0].id;
+    sel.value = activeId;
+  }
+  const proj = getActive();
+  document.getElementById('projInfo').textContent = proj
+    ? (proj.skus.length
+        ? proj.skus.length + ' Artikel diesem Projekt zugeordnet'
+        : 'Noch keine Artikel zugeordnet, es werden alle Artikel angezeigt')
+    : '';
+}
+document.getElementById('projectSelect').addEventListener('change', e => {
+  activeId = e.target.value || null;
+  saveAll();
+  renderAll();
+});
 
 // ---------- Etikett ----------
 function qty() {
   return Math.max(1, parseInt(document.getElementById('qty').value, 10) || 1);
 }
-
 function wrap(ctx, text, maxW, maxLines) {
   const lines = [];
   let cur = '';
@@ -161,7 +339,6 @@ function wrap(ctx, text, maxW, maxLines) {
   }
   return lines;
 }
-
 async function drawLabel() {
   if (!current) return;
   const c = document.getElementById('label');
@@ -172,10 +349,8 @@ async function drawLabel() {
 
   x.font = 'bold 24px sans-serif';
   wrap(x, current.name, 228, 3).forEach((l, i) => x.fillText(l, 12, 10 + i * 28));
-
   x.font = '20px monospace';
   x.fillText(current.sku, 12, LABEL_H - 70);
-
   x.font = 'bold 36px sans-serif';
   x.fillText('Anzahl: ' + qty(), 12, LABEL_H - 42);
 
@@ -188,8 +363,6 @@ async function drawLabel() {
     x.fillText('QR fehlt (keine Verbindung zur Bibliothek)', 12, LABEL_H - 10);
   }
 }
-
-// ---------- Dialog ----------
 function openModal(p) {
   current = p;
   document.getElementById('modalName').textContent = p.name;
@@ -203,7 +376,7 @@ function closeModal() {
 }
 document.getElementById('qty').addEventListener('input', drawLabel);
 
-// Druck: wird in print.js implementiert (Web Bluetooth). Bis dahin nur Hinweis.
+// Druck kommt im nächsten Schritt (Web Bluetooth, print.js)
 async function printLabel() {
   if (typeof window.printNiimbot !== 'function') {
     alert('Druck ist noch nicht aktiv. Dafür kommt der nächste Schritt (Druck-Test).');
@@ -219,9 +392,10 @@ async function printLabel() {
 // ---------- Erfassung ----------
 function confirmEntry() {
   if (!current) return;
+  const proj = getActive();
   entries.unshift({
     id: uid(),
-    event: document.getElementById('event').value.trim(),
+    project: proj ? proj.name : '',
     name: current.name,
     sku: current.sku,
     qty: qty(),
@@ -232,21 +406,18 @@ function confirmEntry() {
   document.getElementById('search').value = '';
   renderAll();
 }
-
 function deleteEntry(id) {
   if (!confirm('Eintrag löschen?')) return;
   entries = entries.filter(e => e.id !== id);
   saveAll();
   renderAll();
 }
-
 function clearEntries() {
   if (!entries.length || !confirm('Alle erfassten Einträge löschen?')) return;
   entries = [];
   saveAll();
   renderAll();
 }
-
 function renderEntries() {
   document.getElementById('count').textContent = '(' + entries.length + ')';
   const el = document.getElementById('entries');
@@ -261,14 +432,17 @@ function renderEntries() {
     const left = document.createElement('div');
     const b = document.createElement('b'); b.textContent = e.name;
     const s = document.createElement('div'); s.className = 'muted';
-    s.textContent = e.sku + ' · ' + (e.event || 'ohne Event') + ' · ' +
+    s.textContent = e.sku + ' · ' + (e.project || 'ohne Projekt') + ' · ' +
       new Date(e.time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     left.append(b, s);
     const n = document.createElement('div'); n.textContent = '× ' + e.qty;
-    const del = document.createElement('button');
-    del.className = 'secondary'; del.textContent = '✕';
-    del.onclick = () => deleteEntry(e.id);
-    d.append(left, n, del);
+    d.append(left, n);
+    if (can('delete')) {
+      const del = document.createElement('button');
+      del.className = 'secondary'; del.textContent = '✕';
+      del.onclick = () => deleteEntry(e.id);
+      d.appendChild(del);
+    }
     el.appendChild(d);
   });
 }
@@ -277,9 +451,9 @@ function renderEntries() {
 function exportCsv() {
   if (!entries.length) { alert('Nichts zu exportieren.'); return; }
   const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const head = ['Event', 'Name', 'SKU', 'Anzahl', 'Zeitpunkt', 'ID'].join(';');
+  const head = ['Projekt', 'Name', 'SKU', 'Anzahl', 'Zeitpunkt', 'ID'].join(';');
   const rows = entries.map(e =>
-    [e.event, e.name, e.sku, e.qty, e.time, e.id].map(esc).join(';'));
+    [e.project, e.name, e.sku, e.qty, e.time, e.id].map(esc).join(';'));
   const csv = '\uFEFF' + [head, ...rows].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
@@ -288,18 +462,83 @@ function exportCsv() {
   a.click();
 }
 
+// ---------- Verwaltung ----------
+function openAdmin() {
+  document.getElementById('secImport').style.display  = can('import') ? '' : 'none';
+  document.getElementById('secProject').style.display = can('projects') ? '' : 'none';
+  document.getElementById('secAssign').style.display  = can('assign') ? '' : 'none';
+  document.getElementById('btnDelProject').style.display = can('projects') ? '' : 'none';
+  document.getElementById('status').textContent = products.length + ' Artikel geladen';
+  renderAdminProjects();
+  document.getElementById('admin').style.display = 'flex';
+}
+function closeAdmin() {
+  document.getElementById('admin').style.display = 'none';
+}
+function renderAdminProjects() {
+  const sel = document.getElementById('adminProject');
+  sel.innerHTML = '';
+  if (!projects.length) sel.add(new Option('— kein Projekt —', ''));
+  projects.forEach(p => sel.add(new Option(p.name, p.id)));
+  if (projects.length) sel.value = activeId || projects[0].id;
+  loadAdminProject();
+}
+function loadAdminProject() {
+  const proj = projects.find(p => p.id === document.getElementById('adminProject').value);
+  document.getElementById('projectSkus').value = proj ? proj.skus.join('\n') : '';
+}
+function addProject() {
+  if (!can('projects')) return;
+  const name = document.getElementById('newProject').value.trim();
+  if (!name) { alert('Bitte einen Projektnamen eingeben.'); return; }
+  const p = { id: uid(), name, skus: [] };
+  projects.push(p);
+  activeId = p.id;
+  document.getElementById('newProject').value = '';
+  saveAll();
+  renderAdminProjects();
+  renderAll();
+}
+function saveProjectSkus() {
+  if (!can('assign')) return;
+  const proj = projects.find(p => p.id === document.getElementById('adminProject').value);
+  if (!proj) { alert('Kein Projekt ausgewählt.'); return; }
+  const lines = document.getElementById('projectSkus').value.split(/\r?\n/);
+  const skus = [...new Set(lines.map(l => {
+    const i = l.lastIndexOf(';');
+    return (i >= 0 ? l.slice(i + 1) : l).trim();
+  }).filter(Boolean))];
+  const known = new Set(products.map(p => p.sku));
+  const unknown = skus.filter(s => !known.has(s)).length;
+  proj.skus = skus;
+  saveAll();
+  alert(skus.length + ' Artikel gespeichert' +
+    (unknown ? ', davon ' + unknown + ' nicht in der Artikelliste gefunden' : ''));
+  renderAll();
+}
+function deleteProject() {
+  if (!can('projects')) return;
+  const proj = projects.find(p => p.id === document.getElementById('adminProject').value);
+  if (!proj || !confirm('Projekt „' + proj.name + '“ löschen?')) return;
+  projects = projects.filter(p => p.id !== proj.id);
+  if (activeId === proj.id) activeId = projects[0]?.id || null;
+  saveAll();
+  renderAdminProjects();
+  renderAll();
+}
+
 // ---------- Init ----------
 function renderAll() {
-  document.getElementById('status').textContent = products.length + ' Artikel geladen';
+  renderRoleSelect();
+  renderProjectSelect();
+  document.getElementById('btnAdmin').style.display =
+    (can('import') || can('projects') || can('assign')) ? '' : 'none';
+  document.getElementById('btnExport').style.display = can('export') ? '' : 'none';
+  document.getElementById('btnClear').style.display  = can('delete') ? '' : 'none';
   renderResults();
   renderEntries();
 }
-
-const evInput = document.getElementById('event');
-evInput.value = localStorage.getItem(KEY_EVENT) || '';
-evInput.addEventListener('input', () => localStorage.setItem(KEY_EVENT, evInput.value));
 document.getElementById('search').addEventListener('input', renderResults);
-
 renderAll();
 </script>
 </body>
